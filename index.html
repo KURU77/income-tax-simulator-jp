@@ -3079,6 +3079,13 @@ const SYNC = { running:false, again:false, timer:0, state:'off', detail:'', appl
 
 function saveSM(){ try{ localStorage.setItem(SM_KEY, JSON.stringify(SM)); }catch(e){} }
 function clientId(){ return GOOGLE_CLIENT_ID || SM.clientId || ''; }
+/* 黙っての取り直しをこの起動で試したか。保存が効かない設定でもループを止めるための印。 */
+function silentTried(){
+  try{ return sessionStorage.getItem('shotoku-oauth-silent') === '1'; }catch(e){ return false; }
+}
+function markSilentTried(){
+  try{ sessionStorage.setItem('shotoku-oauth-silent', '1'); }catch(e){}
+}
 function tokenOK(){ return !!(SM.token && SM.exp && Date.now() < SM.exp); }
 function redirectURI(){ return location.origin + location.pathname.replace(/index\.html$/, ''); }
 
@@ -3091,7 +3098,7 @@ function login(silent){
     scope: 'https://www.googleapis.com/auth/drive.appdata', include_granted_scopes: 'true', state: st
   };
   if(SM.email) q.login_hint = SM.email;
-  if(silent) q.prompt = 'none';
+  if(silent){ q.prompt = 'none'; markSilentTried(); }
   location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams(q).toString();
 }
 /* 起動時：Google から戻ってきたところならトークンを受け取る */
@@ -3291,7 +3298,13 @@ function renderSync(){
          + '<div class="wi-acts"><button type="button" class="btn" id="keepMine">この端末を残す</button>'
          + '<button type="button" class="btn" id="keepRemote">ほかの端末を残す</button></div>';
     }else{
-      h += '<div class="wi-acts"><button type="button" class="btn" id="syncNowBtn">いま同期する</button>'
+      if(st === 'login'){
+        h += '<div class="aud-note">同期の期限が切れました。もう一度ログインすると続きから同期します。'
+           + '（ログインするまで、この端末の中では今までどおり使えます）</div>';
+      }
+      h += '<div class="wi-acts">'
+         + (st === 'login' ? '<button type="button" class="btn" id="syncLogin">Google でログインし直す</button>' : '')
+         + '<button type="button" class="btn" id="syncNowBtn">いま同期する</button>'
          + '<button type="button" class="btn" id="syncOut">ログアウト</button></div>';
     }
     h += '<p class="saveinfo">入力を変えると数秒後に自動で送ります。ほかの端末では、開いたときに受け取ります。'
@@ -3532,7 +3545,10 @@ setView(firstView);
 if(SM.signedIn){
   setSyncState(tokenOK() ? 'ok' : 'login');
   if(tokenOK()) syncSoon(400);
-  else if(!SYNC.justLoggedIn) login(true);      // 黙って取り直せるなら取り直す
+  else if(!SYNC.justLoggedIn && !SM.needLogin && !silentTried()) login(true);
+  // ↑ 黙って取り直すのは1回だけ。Google が prompt=none を断ると #error= で戻ってくるので、
+  //   無条件に試すとアプリと Google の間を延々と往復して画面が点滅し続ける。
+  //   needLogin（保存される）と silentTried（この起動だけ）の二重で止める。
 }
 if(SYNC.justLoggedIn) goto('sync');
 window.addEventListener('online', function(){ if(SM.signedIn) syncSoon(800); });
