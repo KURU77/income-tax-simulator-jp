@@ -2667,6 +2667,9 @@ const AUD = {
 function renderAudience(I, R, rows){
   const cur = audienceOf(I);
   Object.keys(AUD).forEach(function(a){
+    // 専用ページは「負担が0の線」を二分探索するので1枚ごとに重い。
+    // いま当てはまるタイプと、いま開いているページだけ作る。
+    if(a !== cur && a !== view) return;
     const A = AUD[a];
     let h = '<div class="aud-head"><span class="ic">'+A.ic+'</span><div><div class="aud-t">'+A.t+'</div><div class="aud-who">'+A.who+'</div></div></div>';
     if(cur!==a){
@@ -2927,6 +2930,9 @@ function renderFuyo(I){
   const list = fvSubjects(I);
   $('fvPanel').hidden = list.length===0;
   if(!list.length) return;
+  // 階段グラフは被扶養者の収入を0から振り直して作るので、1回に calc が200回近く走る。
+  // 画面に出ていないときは作らない（この画面を開いたときに setView から呼ばれる）。
+  if(view !== 'family') return;
   if(!list.some(function(s){ return s.key===fvKey; })) fvKey = list[0].key;
 
   const sc = $('fvSubjects');
@@ -3395,7 +3401,8 @@ function setView(v){
   document.querySelector('.cols').hidden = (v === 'family');
   if(v === 'sync') renderSync();
   window.scrollTo(0, 0);
-  if(v === 'family') renderFuyo(collect());   // 隠れている間は幅が測れないので描き直す
+  // 隠れている間は作っていないので、開いたときに作る
+  if(v === 'family' || v === 'ippan' || v === 'fuyo' || v === 'tokutei') render();
   updBar();
 }
 function goto(v){
@@ -3452,13 +3459,21 @@ YEN_IDS.forEach(function(id){
   const el = $(id);
   el.addEventListener('blur', function(){ el.value = num(id).toLocaleString('ja-JP'); });
 });
-$('form').addEventListener('input', render);
+/* 入力1回ごとに壁の二分探索まで走るので、続けて打たれたぶんは1フレームにまとめる。
+   change（選択の確定や項目の切り替え）はすぐ反映する。 */
+let renderQueued = false;
+function scheduleRender(){
+  if(renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(function(){ renderQueued = false; render(); });
+}
+$('form').addEventListener('input', scheduleRender);
 $('form').addEventListener('change', render);
 
 /* 試算枠（フォームの外にあるので個別に配線する） */
 $('tryLine').addEventListener('change', render);
 ['tryKyuyo','tryJigyo'].forEach(function(id){
-  $(id).addEventListener('input', render);
+  $(id).addEventListener('input', scheduleRender);
   $(id).addEventListener('blur', function(){ $(id).value = tryNumOf(id).toLocaleString('ja-JP'); });
 });
 Array.prototype.forEach.call(document.querySelectorAll('.wi-acts .btn[data-fill]'), function(b){
